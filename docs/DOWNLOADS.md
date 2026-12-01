@@ -51,4 +51,6 @@ go run ./cmd/release -version v0.1.0 -verify dist
 
 第一条命令交叉编译六个程序，用固定的文件顺序、时间戳和权限生成 ZIP，再写入 SHA256SUMS。第二条校验六个 ZIP，在临时目录解压当前系统的程序，运行版本查询、JSON 示例和 CSV 导入后的模拟。
 
-推送版本标签后，GitHub Actions 会在六种对应的系统和架构上分别执行解压验证。全部通过后才把 ZIP 和清单一起公开。[发布工作流](../.github/workflows/release.yml)
+GitHub Actions 在 Windows、Linux 和 Intel Mac 的五种对应环境执行解压验证，通过后发布六个 ZIP 和校验清单。Apple 芯片 Mac 另有原生验证任务；若平台仍在排队，发布说明会标明该包已构建、尚待原生验证。原生运行后的结果会写回同一页。[发布记录](https://github.com/TTKK-TK/QueueWeave/releases/tag/v0.1.0) · [发布工作流](../.github/workflows/release.yml)
+
+维护者可以在 `main` 手动运行工作流，或在 `.github/release-target.txt` 填入版本标签、标签对象 SHA 和被标记提交 SHA 后推送。工作流先验证三者吻合，再检出标签对应的提交构建。重试时，已公开文件必须与本次构建逐字节相同。

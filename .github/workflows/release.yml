@@ -1,24 +1,60 @@
 name: Publish portable CLI
 on:
   push:
+    branches: [main]
+    paths: ['.github/release-target.txt']
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: native-release-${{ github.ref }}
+  group: native-release-portable
   cancel-in-progress: false
 
-env:
-  VERSION: ${{ github.ref_name }}
-
 jobs:
+  source:
+    name: Resolve the immutable release tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      commit: ${{ steps.tag.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: tag
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          set -euo pipefail
+          if [[ "$REF_TYPE" == tag ]]; then
+            version="$GITHUB_REF_NAME"
+          else
+            [[ "$GITHUB_REF" == refs/heads/main ]]
+            read -r version expected_tag expected_commit extra < .github/release-target.txt
+            [[ -z "${extra:-}" && "$expected_tag" =~ ^[0-9a-f]{40}$ && "$expected_commit" =~ ^[0-9a-f]{40}$ ]]
+          fi
+          [[ "$version" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          tag=$(git rev-parse --verify "refs/tags/$version")
+          commit=$(git rev-parse --verify "refs/tags/$version^{commit}")
+          if [[ "$REF_TYPE" != tag ]]; then
+            [[ "$tag" == "$expected_tag" && "$commit" == "$expected_commit" ]]
+          fi
+          printf 'version=%s\ncommit=%s\n' "$version" "$commit" >> "$GITHUB_OUTPUT"
+
   package:
+    needs: source
+    env:
+      VERSION: ${{ needs.source.outputs.version }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.commit }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.4'
@@ -36,7 +72,9 @@ jobs:
 
   smoke:
     name: Run the archive on ${{ matrix.os }}/${{ matrix.arch }}
-    needs: package
+    needs: [source, package]
+    env:
+      VERSION: ${{ needs.source.outputs.version }}
     strategy:
       fail-fast: false
       matrix:
@@ -46,11 +84,12 @@ jobs:
           - {runner: windows-2025, os: windows, arch: amd64}
           - {runner: windows-11-arm, os: windows, arch: arm64}
           - {runner: macos-15-intel, os: darwin, arch: amd64}
-          - {runner: macos-15, os: darwin, arch: arm64}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.commit }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.4'
@@ -69,8 +108,34 @@ jobs:
           }
           go run ./cmd/release -version "$env:VERSION" -verify dist
 
+  apple:
+    name: Run the Apple silicon archive
+    needs: [source, package]
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.source.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.commit }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: portable-cli
+          path: dist/
+      - name: Run the samples on an ARM Mac
+        run: |
+          test "$(go env GOHOSTOS)/$(go env GOHOSTARCH)" = darwin/arm64
+          go run ./cmd/release -version "$VERSION" -verify dist
+
   publish:
-    needs: smoke
+    needs: [source, smoke]
+    env:
+      VERSION: ${{ needs.source.outputs.version }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -90,9 +155,17 @@ jobs:
           (cd dist && sha256sum --check SHA256SUMS)
           remote="$RUNNER_TEMP/release-assets"
           mkdir "$remote"
+          notes="$RUNNER_TEMP/notes.md"
+          cat > "$notes" <<EOF
+          Download a ZIP for your operating system and processor. Extract it and run the two-ticket example in USAGE.md. [Download guide](https://github.com/$GH_REPO/blob/$GITHUB_SHA/docs/DOWNLOADS.md)
+
+          Windows x64 and ARM64, Linux x64 and ARM64, and Intel macOS passed native tests using the packaged executable.
+
+          Apple silicon macOS: built and checksummed. Native verification is pending. [Check the run](https://github.com/$GH_REPO/actions/runs/$GITHUB_RUN_ID). <!-- apple-native:pending -->
+          EOF
           if ! state=$(gh release view "$VERSION" --json isDraft,assets); then
             gh release create "$VERSION" --draft --verify-tag --title "QueueWeave $VERSION" \
-              --notes "Download a native ZIP for your operating system and processor. Extract it and run the two-ticket example in USAGE.md. [Download guide](https://github.com/$GH_REPO/blob/$VERSION/docs/DOWNLOADS.md)."
+              --notes-file "$notes"
             state=$(gh release view "$VERSION" --json isDraft,assets)
           fi
           if [[ $(jq '.assets | length' <<<"$state") != 0 ]]; then
@@ -115,3 +188,33 @@ jobs:
           gh release download "$VERSION" --pattern '*' --dir "$verified"
           diff -qr dist "$verified"
           gh release edit "$VERSION" --draft=false
+  record_apple:
+    name: Record the Apple silicon verification outcome
+    needs: [source, apple, publish]
+    if: ${{ always() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    env:
+      VERSION: ${{ needs.source.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      APPLE_RESULT: ${{ needs.apple.result }}
+    steps:
+      - name: Update the verification note without replacing any assets
+        run: |
+          set -euo pipefail
+          gh release view "$VERSION" --json body --jq '.body' > notes.md
+          if ! grep -Eq '<!-- apple-native:(pending|failed) -->' notes.md; then exit 0; fi
+          link="[Verification run](https://github.com/$GH_REPO/actions/runs/$GITHUB_RUN_ID)."
+          if [[ "$APPLE_RESULT" == success ]]; then
+            note="Apple silicon macOS: the packaged executable and both samples passed on a native ARM Mac. $link"
+          else
+            result=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '.jobs[] | select(.name=="Run the Apple silicon archive") | .steps[]? | select(.name=="Run the samples on an ARM Mac") | .conclusion')
+            [[ "$result" == failure ]] || exit 0
+            note="Apple silicon macOS: native testing failed. Use the web app while this build is investigated. $link <!-- apple-native:failed -->"
+          fi
+          sed -i "s|^Apple silicon macOS: .*<!-- apple-native:[a-z]* -->.*$|$note|" notes.md
+          gh release edit "$VERSION" --notes-file notes.md
