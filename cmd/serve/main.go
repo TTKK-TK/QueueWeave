@@ -26,10 +26,17 @@ func main() {
 			return
 		}
 		name := strings.TrimPrefix(r.URL.Path, "/")
+		if name == "shifts" {
+			http.Redirect(w, r, "./shifts/", http.StatusMovedPermanently)
+			return
+		}
+		if name == "shifts/" {
+			name = "shifts/index.html"
+		}
 		if name == "" {
 			name = "index.html"
 		}
-		if name != "index.html" && name != "mark.svg" && !strings.HasPrefix(name, "web/") && !strings.HasPrefix(name, "examples/") {
+		if name != "index.html" && name != "mark.svg" && !strings.HasPrefix(name, "web/") && !strings.HasPrefix(name, "examples/") && !strings.HasPrefix(name, "shifts/") {
 			http.NotFound(w, r)
 			return
 		}

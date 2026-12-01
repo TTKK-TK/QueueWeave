@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f5f0e7" />
+    <title>柜台交班实验 · QueueWeave</title>
+    <link rel="icon" href="../mark.svg" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header>
+      <nav>
+        <a class="brand" href="../"><img src="../mark.svg" alt="" /> QueueWeave</a
+        ><a href="../">返回排队实验室 ↗</a>
+      </nav>
+    </header>
+    <main>
+      <h1>柜台交班实验<span>.</span></h1>
+      <p class="intro">
+        同一批工单，先按固定柜台数运行，再试一张排班表。柜台下班时会办完手里的工单，然后停止接单。
+      </p>
+      <div class="grid">
+        <section class="card">
+          <h2>排班表</h2>
+          <p id="source"></p>
+          <form id="setup">
+            <div id="roster"></div>
+            <button type="button" id="addShift">＋ 加一班</button>
+            <div class="settings">
+              <label
+                >固定对照 / 台<input
+                  id="baseline"
+                  type="number"
+                  value="2"
+                  min="1"
+                  max="16"
+                  step="1" /></label
+              ><label
+                >排队顺序<select id="policy">
+                  <option value="fifo">先到先服务</option>
+                  <option value="sjf">短工单优先</option>
+                  <option value="priority">优先级顺序</option>
+                </select></label
+              >
+            </div>
+            <button id="run" class="primary">运行两种排班</button>
+          </form>
+          <div class="files">
+            <button id="open">打开场景 JSON</button
+            ><input type="file" id="file" accept=".json,application/json" hidden /><button id="restore">
+              恢复午间示例
+            </button>
+          </div>
+        </section>
+        <section class="card">
+          <h2>两种方案用同一批工单</h2>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>观察量</th>
+                  <th>固定柜台</th>
+                  <th>按排班</th>
+                </tr>
+              </thead>
+              <tbody id="comparison"></tbody>
+            </table>
+          </div>
+          <p class="note">
+            平均等待只计算已开始服务的工单。忙碌率分母为排定的柜台时间加上闭台后的收尾时间。
+          </p>
+          <div id="challenge" hidden>
+            <b>午间挑战</b>
+            <p>一小时内办完 13 单，总人手时间不超过 160 台·分，其中收尾不超过 5 台·分。</p>
+            <strong id="score"></strong>
+          </div>
+        </section>
+      </div>
+      <p id="status" role="status" aria-live="polite">正在读取午间示例…</p>
+      <section class="card">
+        <div class="heading">
+          <h2>交班时，谁还在忙？</h2>
+          <strong id="at"></strong>
+        </div>
+        <div class="legend">
+          <span><i class="scheduled"></i>排班中</span><span><i class="busy"></i>办理工单</span
+          ><span><i class="drain"></i>闭台后收尾</span>
+        </div>
+        <svg
+          id="timeline"
+          viewBox="0 0 800 160"
+          role="img"
+          aria-label="排班方案中每个柜台的在岗、工作与收尾时间"
+        ></svg>
+        <label class="scrub"
+          >查看时刻<input id="clock" type="range" min="0" max="60" step="any" value="12"
+        /></label>
+        <p id="snapshot"></p>
+        <ul id="stations"></ul>
+        <p class="note">
+          浅色底带表示允许接单，蓝色与橙色表示实际服务。时间按左闭右开统计，最后一刻显示观察结束前的状态。
+        </p>
+      </section>
+      <section class="card">
+        <h2>按班次核算</h2>
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>时段 / 分钟</th>
+                <th>开放柜台</th>
+                <th>排定台·分</th>
+                <th>收尾台·分</th>
+                <th>忙碌台·分</th>
+                <th>等候人·分</th>
+              </tr>
+            </thead>
+            <tbody id="periods"></tbody>
+          </table>
+        </div>
+      </section>
+      <details class="card">
+        <summary>逐张核对工单</summary>
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>工单</th>
+                <th>到达 / 分</th>
+                <th>固定开始 / 分</th>
+                <th>排班开始 / 分</th>
+                <th>排班柜台</th>
+                <th>期末结果</th>
+              </tr>
+            </thead>
+            <tbody id="tickets"></tbody>
+          </table>
+        </div>
+      </details>
+      <div class="files">
+        <button id="saveInput" disabled>下载排班场景</button
+        ><button id="saveResult" disabled>下载比较结果</button>
+      </div>
+      <footer>QueueWeave · 确定性模拟，时间单位为整数毫秒</footer>
+    </main>
+    <script type="module" src="./app.mjs"></script>
+  </body>
+</html>

@@ -27,6 +27,14 @@ go run ./cmd/serve -port 4176
 
 打开 <http://127.0.0.1:4176>。仓库内已有浏览器模型；`go run ./cmd/buildweb` 用本机 Go 重新生成 WASM，并复制同版本的 Go 浏览器运行库。原生模型、命令行和容量搜索只用 Go 标准库。
 
+## 柜台交班实验
+
+打开[柜台交班实验](https://ttkk-tk.github.io/QueueWeave/shifts/)，把 13 张午间工单分别交给固定双台和可调整的排班表。示例第 10 分钟关闭 2 号台，它仍要用 8 分钟办完 A02。点时间轴查看柜台状态，再试试能否在 160 台·分内办完全部工单。[排班口径与手算对照](docs/SHIFTS.md)
+
+```sh
+go run ./cmd/queueweave shifts --input examples/shifts.json
+```
+
 ## 验证范围
 
 独立的 SimPy Resource 在 53 个无放弃的 FIFO 场景、1,579 名顾客上核对了有限时窗里的服务起止、期末状态、等待与时间积分。最短作业、优先级、同刻到期和零时长工单还用独立逐毫秒模型及边界测试核验。查看[配对实验方法](docs/EXPERIMENT.md)和[容量搜索口径](docs/CAPACITY.md)。
