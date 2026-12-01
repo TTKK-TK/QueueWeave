@@ -1,0 +1,117 @@
+name: Publish portable CLI
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ github.ref_name }}
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - run: go test ./...
+      - name: Build and checksum all six archives
+        run: go run ./cmd/release -version "$VERSION" -out dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: portable-cli
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  smoke:
+    name: Run the archive on ${{ matrix.os }}/${{ matrix.arch }}
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-24.04, os: linux, arch: amd64}
+          - {runner: ubuntu-24.04-arm, os: linux, arch: arm64}
+          - {runner: windows-2025, os: windows, arch: amd64}
+          - {runner: windows-11-arm, os: windows, arch: arm64}
+          - {runner: macos-15-intel, os: darwin, arch: amd64}
+          - {runner: macos-15, os: darwin, arch: arm64}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: portable-cli
+          path: dist/
+      - name: Check the host architecture and execute both packaged samples
+        env:
+          EXPECTED_HOST: ${{ matrix.os }}/${{ matrix.arch }}
+        shell: pwsh
+        run: |
+          if ("$(go env GOHOSTOS)/$(go env GOHOSTARCH)" -ne $env:EXPECTED_HOST) {
+            throw "Expected a native $env:EXPECTED_HOST runner"
+          }
+          go run ./cmd/release -version "$env:VERSION" -verify dist
+
+  publish:
+    needs: smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: portable-cli
+          path: dist/
+      - name: Verify remote bytes before opening the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum --check SHA256SUMS)
+          remote="$RUNNER_TEMP/release-assets"
+          mkdir "$remote"
+          if ! state=$(gh release view "$VERSION" --json isDraft,assets); then
+            gh release create "$VERSION" --draft --verify-tag --title "QueueWeave $VERSION" \
+              --notes "Download a native ZIP for your operating system and processor. Extract it and run the two-ticket example in USAGE.md. [Download guide](https://github.com/$GH_REPO/blob/$VERSION/docs/DOWNLOADS.md)."
+            state=$(gh release view "$VERSION" --json isDraft,assets)
+          fi
+          if [[ $(jq '.assets | length' <<<"$state") != 0 ]]; then
+            gh release download "$VERSION" --pattern '*' --dir "$remote"
+          fi
+          if [[ $(jq -r '.isDraft' <<<"$state") == false ]]; then
+            diff -qr dist "$remote"
+            exit 0
+          fi
+          # Resume a draft only when all pre-existing assets match this build.
+          for file in "$remote"/*; do
+            [[ -e "$file" ]] || continue
+            cmp "$file" "dist/$(basename "$file")"
+          done
+          for file in dist/*; do
+            [[ -e "$remote/$(basename "$file")" ]] || gh release upload "$VERSION" "$file"
+          done
+          verified="$RUNNER_TEMP/verified-release"
+          mkdir "$verified"
+          gh release download "$VERSION" --pattern '*' --dir "$verified"
+          diff -qr dist "$verified"
+          gh release edit "$VERSION" --draft=false

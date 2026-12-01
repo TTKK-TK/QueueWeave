@@ -14,6 +14,10 @@
 
 ## 从终端运行
 
+Windows、macOS 和 Linux 都可直接使用便携版。解压后运行随包的 `sample.json`，两张工单共用一个柜台时，平均等待 500 毫秒。[下载与运行说明](docs/DOWNLOADS.md) · [GitHub Releases](https://github.com/TTKK-TK/QueueWeave/releases/latest)
+
+使用源码运行：
+
 ```sh
 go run ./cmd/queueweave defaults
 go run ./cmd/queueweave import-csv --input examples/two-tickets.csv --horizon-ms 10000 > scenario.json
