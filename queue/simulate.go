@@ -2,6 +2,7 @@ package queue
 
 import (
 	"container/heap"
+	"context"
 	"sort"
 )
 
@@ -62,6 +63,10 @@ func mean(total int64, n int) *float64 {
 // Simulate processes all events in [0, HorizonMS). A completion exactly at the
 // horizon remains in service in this snapshot; its elapsed work still counts.
 func Simulate(s Scenario) (Result, error) {
+	return simulate(context.Background(), s, nil)
+}
+
+func simulate(ctx context.Context, s Scenario, roster *shiftClock) (Result, error) {
 	if err := Validate(s); err != nil {
 		return Result{}, err
 	}
@@ -117,6 +122,9 @@ func Simulate(s Scenario) (Result, error) {
 	waiting, busy := 0, 0
 	var now int64
 	record := func(kind string, index, server int) {
+		if roster != nil {
+			roster.record(kind)
+		}
 		out.EventCount++
 		if len(out.Log) < s.LogLimit {
 			out.Log = append(out.Log, Event{TimeMS: now, Kind: kind, JobID: s.Jobs[index].ID,
@@ -132,6 +140,9 @@ func Simulate(s Scenario) (Result, error) {
 		record("complete", index, server+1)
 	}
 	for now < s.HorizonMS {
+		if err := ctx.Err(); err != nil {
+			return Result{}, err
+		}
 		at := s.HorizonMS
 		if nextArrival < len(arrivals) {
 			at = s.Jobs[arrivals[nextArrival]].ArrivalMS
@@ -146,12 +157,25 @@ func Simulate(s Scenario) (Result, error) {
 				at = server.finish
 			}
 		}
+		if roster != nil && roster.current().EndMS < at {
+			at = roster.current().EndMS
+		}
 		delta := at - now
+		if roster != nil {
+			roster.integrate(delta, waiting, busy, servers)
+		}
 		out.Summary.QueueAreaMS += int64(waiting) * delta
 		out.Summary.BusyAreaMS += int64(busy) * delta
 		now = at
 		if now == s.HorizonMS {
 			break
+		}
+		open := len(servers)
+		if roster != nil {
+			if now == roster.current().EndMS {
+				roster.index++
+			}
+			open = roster.current().Open
 		}
 
 		for i := range servers {
@@ -167,7 +191,7 @@ func Simulate(s Scenario) (Result, error) {
 			waiting++
 			record("arrival", i, 0)
 		}
-		for server := range servers {
+		for server := range servers[:open] {
 			for servers[server].job < 0 && waiting > 0 {
 				i := heap.Pop(&queue).(int)
 				job := &out.Outcomes[i]

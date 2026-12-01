@@ -60,6 +60,12 @@ func Run(ctx context.Context, operation string, data []byte) (any, error) {
 	switch operation {
 	case "defaults":
 		return queue.DefaultExperiment(), nil
+	case "shifts":
+		var input queue.ShiftScenario
+		if err := decode(data, &input); err != nil {
+			return nil, err
+		}
+		return queue.SimulateShifts(ctx, input)
 	case "plan":
 		cfg := queue.DefaultPlan()
 		if len(bytes.TrimSpace(data)) > 0 {

@@ -25,7 +25,7 @@ func run(ctx context.Context, argv []string, stdin io.Reader, stdout, stderr io.
 		return 0
 	}
 	if len(argv) == 0 || argv[0] == "--help" || argv[0] == "-h" {
-		fmt.Fprintln(stdout, "Usage: queueweave defaults|simulate|generate|preview|experiment|plan|import-csv|outcomes-csv [--input file] [--horizon-ms N] [--compact]\n       queueweave --version\nTimes are integer milliseconds. Input defaults to stdin. Results go to stdout.")
+		fmt.Fprintln(stdout, "Usage: queueweave defaults|simulate|shifts|generate|preview|experiment|plan|import-csv|outcomes-csv [--input file] [--horizon-ms N] [--compact]\n       queueweave --version\nTimes are integer milliseconds. Input defaults to stdin. Results go to stdout.")
 		return 0
 	}
 	flags := flag.NewFlagSet("queueweave "+argv[0], flag.ContinueOnError)
