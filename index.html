@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f6f3ec" />
+    <meta
+      name="description"
+      content="把同一批工单交给两组服务台，回放排队过程，比较等待时间和放弃率。"
+    />
+    <title>QueueWeave · 排队实验室</title>
+    <link rel="icon" href="./mark.svg" />
+    <link rel="stylesheet" href="./web/style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="bar">
+        <a class="brand" href="#main"><img src="./mark.svg" alt="" />QueueWeave</a>
+        <nav>
+          <button id="help">模型说明</button
+          ><a href="https://github.com/TTKK-TK/QueueWeave">GitHub ↗</a>
+        </nav>
+      </div>
+    </header>
+    <main id="main">
+      <div class="intro">
+        <div>
+          <h1>排队实验室<span>.</span></h1>
+          <p>让同一批人排两次队。换一个柜台数或服务顺序，看谁等得更久。</p>
+        </div>
+        <button id="sample">恢复午间样例 ↺</button>
+      </div>
+      <section class="config">
+        <div class="config-title">
+          <h2>两种方案</h2>
+          <span id="sourceState">合成客流</span>
+        </div>
+        <div class="scheme-grid">
+          <div class="scheme blue">
+            <b>A · 基线</b
+            ><label>柜台数 <input id="serversA" type="number" min="1" max="16" value="2" /></label
+            ><label
+              >服务顺序
+              <select id="policyA">
+                <option value="fifo">先到先服务</option>
+                <option value="sjf">短作业优先</option>
+                <option value="priority">优先级</option>
+              </select></label
+            >
+          </div>
+          <div class="scheme orange">
+            <b>B · 候选</b
+            ><label>柜台数 <input id="serversB" type="number" min="1" max="16" value="2" /></label
+            ><label
+              >服务顺序
+              <select id="policyB">
+                <option value="fifo">先到先服务</option>
+                <option value="sjf" selected>短作业优先</option>
+                <option value="priority">优先级</option>
+              </select></label
+            >
+          </div>
+        </div>
+        <div class="control-row">
+          <label
+            >平峰到达量 / 人每小时 <input id="rate" type="number" min="0" max="2000" value="72" /></label
+          ><label>平均服务 / 秒 <input id="service" type="number" min="1" max="900" value="75" /></label
+          ><label
+            >高峰倍数 <input id="rush" type="number" min="0" max="20" step=".1" value="2.5" /></label
+          ><label>随机种子 <input id="seed" type="number" min="0" max="2147483647" value="2026" /></label
+          ><label>观察 / 分钟 <input id="horizon" type="number" min="1" max="1440" value="60" /></label>
+          <label
+            >平均耐心 / 秒
+            <input id="patience" type="number" min="0" max="3600" value="180" title="0 表示无限耐心"
+          /></label>
+          <button id="run" class="primary" disabled>重算两种方案</button>
+        </div>
+      </section>
+      <p id="status" role="status">正在载入 Go 仿真内核…</p>
+      <section class="timeline">
+        <div class="section-head">
+          <div>
+            <h2>队列随时间变化</h2>
+            <p>曲线高度是正在等候的人数。拖动下方滑块，回看当时的柜台。</p>
+          </div>
+          <span class="legend"><b>A 实线</b><b>B 虚线</b></span>
+        </div>
+        <canvas id="plot" aria-label="两条方案的排队人数阶梯曲线"></canvas>
+        <div class="transport">
+          <button id="play" aria-pressed="false">▶ 播放</button
+          ><input type="range" id="time" min="0" max="1000" value="500" aria-label="回放时间" /><output
+            id="clock"
+            >—</output
+          >
+        </div>
+      </section>
+      <section class="snapshots" aria-label="所选时间的柜台快照">
+        <article>
+          <div><b>A 的服务台</b><span id="snapA">—</span></div>
+          <div id="stationsA" class="stations"></div>
+        </article>
+        <article>
+          <div><b>B 的服务台</b><span id="snapB">—</span></div>
+          <div id="stationsB" class="stations"></div>
+        </article>
+      </section>
+      <div class="below">
+        <section class="results">
+          <div class="section-head">
+            <h2>本轮结果</h2>
+            <button id="save" disabled>导出场景 JSON ↓</button>
+          </div>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>指标</th>
+                  <th>方案 A</th>
+                  <th>方案 B</th>
+                </tr>
+              </thead>
+              <tbody id="resultRows"></tbody>
+            </table>
+          </div>
+          <p>已开工者的等待用于均值和 P95。期末仍在等候的人另计。</p>
+        </section>
+        <section class="experiment">
+          <div class="section-head">
+            <h2>重复实验</h2>
+            <label>轮数 <input id="reps" type="number" min="2" max="100" value="30" /></label>
+          </div>
+          <p>每轮生成一批新客流，两组柜台共用同一批人。区间来自各轮差值的配对重抽样。</p>
+          <button id="repeat" class="primary" disabled>运行配对实验</button>
+          <div id="intervals" aria-live="polite"></div>
+        </section>
+      </div>
+      <section class="files">
+        <h2>用自己的工单回放</h2>
+        <p>
+          载入 JSON 场景，或含 id、arrival_ms、service_ms 三列的 CSV。CSV
+          使用当前观察时长。所有计算在本机执行。
+        </p>
+        <div>
+          <button id="open">打开 JSON 或 CSV</button
+          ><input id="input" type="file" accept="application/json,text/csv,.json,.csv" hidden /><label
+            >导出方案
+            <select id="csvSide">
+              <option value="baseline">A 基线</option>
+              <option value="candidate">B 候选</option>
+            </select></label
+          ><button id="csv" disabled>导出逐客结果 CSV</button>
+        </div>
+      </section>
+      <section class="files planner">
+        <h2>找出满足目标的配置</h2>
+        <p>在同批重复的合成客流上，比较 1 至 6 个柜台和三种服务顺序。查看达到目标的最小实测配置。</p>
+        <div>
+          <label
+            >按时开工上限 / 秒
+            <input id="targetWait" type="number" min="0" max="3600" value="60" /></label
+          ><label
+            >按时开工占比至少 / %
+            <input id="targetOn" type="number" min="0" max="100" value="80" /></label
+          ><label
+            >放弃率至多 / % <input id="targetAb" type="number" min="0" max="100" value="10" /></label
+          ><button id="plan" disabled>搜索配置</button>
+        </div>
+        <p id="planStatus" aria-live="polite"></p>
+        <div class="scroll">
+          <table id="planTable" hidden>
+            <thead>
+              <tr>
+                <th>柜台 / 顺序</th>
+                <th>按时开工</th>
+                <th>放弃率</th>
+                <th>达到目标</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+      <footer>
+        <span>QueueWeave · Go / WebAssembly</span
+        ><a href="https://github.com/TTKK-TK/QueueWeave/issues">反馈问题 ↗</a>
+      </footer>
+    </main>
+    <dialog id="info">
+      <form method="dialog">
+        <h2>怎样理解结果</h2>
+        <p>
+          每张工单有到达时间、服务时长、优先级和可选的耐心期限。已经开工的人会连续服务到结束。最短作业优先假设能够预先知道服务时长。
+        </p>
+        <p>
+          同一毫秒先处理完成和到达，再开工，最后让仍在等待且耐心到期的人离开。正好在期限上获得柜台的人可以开工。终点时刻的事件属于下一观察窗口。
+        </p>
+        <p>
+          样例数据是有固定随机种子的合成客流。区间反映所选模型下不同客流的波动。真实场所还需要独立的服务数据来校准。
+        </p>
+        <button class="primary">返回实验室</button>
+      </form>
+    </dialog>
+    <script type="module" src="./web/app.mjs"></script>
+  </body>
+</html>

@@ -1,0 +1,41 @@
+name: Verify QueueWeave
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: go build -o "$RUNNER_TEMP/queueweave" ./cmd/queueweave
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install simpy==4.1.2
+      - name: Cross-check native FIFO against SimPy
+        run: QUEUEWEAVE_BIN="$RUNNER_TEMP/queueweave" python -m unittest discover -s validation -v
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: go run ./cmd/buildweb
+      - run: npm install --no-save --package-lock=false playwright@1.62.1
+      - run: npx playwright install --with-deps chromium
+      - run: node --test tests/replay.test.mjs
+      - run: node tools/browser-smoke.mjs
