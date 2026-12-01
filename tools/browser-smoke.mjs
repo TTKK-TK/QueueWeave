@@ -34,6 +34,17 @@ async function download(page, button) {
   const file = await pending;
   return readFile(await file.path(), 'utf8');
 }
+async function optionalAxe(page, state) {
+  if (!process.env.AXE_CORE_PATH) return;
+  await page.addScriptTag({path: process.env.AXE_CORE_PATH});
+  const findings = await page.evaluate(async () => {
+    const tags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa'];
+    const results = await window.axe.run(document, {runOnly: {type: 'tag', values: tags}});
+    return results.violations.map(rule => [rule.id, rule.nodes.map(node => node.target)]);
+  });
+  assert.deepEqual(findings, [], state + ' contains automatic WCAG findings');
+}
+
 async function shifts(page) {
   await page.setViewportSize({ width: 1260, height: 900 });
   await page.getByRole('link', { name: '柜台交班' }).click();
@@ -41,6 +52,7 @@ async function shifts(page) {
     document.querySelector('#status')?.textContent.includes('已核对 13 张工单')
   );
   assert.equal(await page.locator('#periods tr').count(), 4);
+  await optionalAxe(page, 'shift roster');
   assert.match(await page.locator('#stations .draining').innerText(), /A02/);
   const initial = JSON.parse(await download(page, page.locator('#saveResult')));
   assert.deepEqual(initial.plan.totals, {
@@ -73,8 +85,10 @@ async function shifts(page) {
   await secondStart.fill('10');
   await page.getByRole('spinbutton', { name: '第 2 班开放柜台数' }).fill('2');
   await page.locator('#addShift').click();
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), '第 5 班开始分钟');
   assert.equal(await page.locator('.shift').count(), 5);
   await page.getByRole('button', { name: '移除第 5 班' }).click();
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), '移除第 4 班');
   await page.locator('#run').click();
   await page.waitForFunction(() => !document.querySelector('#saveInput').disabled);
   const edited = JSON.parse(await download(page, page.locator('#saveInput')));
@@ -156,6 +170,7 @@ try {
   assert.equal(await page.locator('#planTable tbody tr').count(), 18);
   assert.match(await page.locator('#planStatus').innerText(), /最少 4 个柜台/);
   console.log('PASS actual WebAssembly sample, paired replications and capacity grid');
+  await optionalAxe(page, 'queue comparison and capacity search');
   await page.locator('#serversA').fill('1');
   assert.equal(await page.locator('#repeat').isDisabled(), true);
   await page.locator('#run').click();

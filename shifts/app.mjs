@@ -78,9 +78,11 @@ function rosterRow(change, i) {
   del.type = 'button';
   del.disabled = i === 0;
   del.onclick = () => {
+    const neighbor = line.nextElementSibling ?? line.previousElementSibling;
     line.remove();
     labelRows();
     dirty();
+    (neighbor?.querySelector('button:not(:disabled)') ?? el('addShift')).focus();
   };
   line.append(a, b, del);
   return line;
@@ -419,6 +421,7 @@ el('addShift').onclick = () => {
     if (at <= last.at_ms) throw Error('最后一班与观察终点间没有可用的整数毫秒。');
     drawRows([...rows, { at_ms: at, open: last.open }]);
     dirty();
+    el('roster').lastElementChild.querySelector('input').focus();
   } catch (e) {
     status(e.message, true);
   }
