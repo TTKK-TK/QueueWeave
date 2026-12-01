@@ -1,0 +1,6 @@
+test-results/
+node_modules/
+queueweave.exe
+queueweave
+*.prof
+__pycache__/
