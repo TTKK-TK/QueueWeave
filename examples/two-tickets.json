@@ -1,0 +1,10 @@
+{
+  "name": "Two tickets, one counter",
+  "horizon_ms": 10000,
+  "servers": 1,
+  "policy": "fifo",
+  "jobs": [
+    {"id": "first", "arrival_ms": 0, "service_ms": 1000},
+    {"id": "second", "arrival_ms": 0, "service_ms": 1000}
+  ]
+}

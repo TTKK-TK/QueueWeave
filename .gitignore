@@ -2,5 +2,6 @@ test-results/
 node_modules/
 queueweave.exe
 /queueweave
+/dist/
 *.prof
 __pycache__/

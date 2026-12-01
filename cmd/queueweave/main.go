@@ -12,9 +12,20 @@ import (
 	"github.com/TTKK-TK/QueueWeave/internal/api"
 )
 
+// The release build supplies its verified vMAJOR.MINOR.PATCH tag with -ldflags.
+var version = "dev"
+
 func run(ctx context.Context, argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(argv) > 0 && argv[0] == "--version" {
+		if len(argv) != 1 {
+			fmt.Fprintln(stderr, "--version does not take arguments")
+			return 2
+		}
+		fmt.Fprintln(stdout, "queueweave", version)
+		return 0
+	}
 	if len(argv) == 0 || argv[0] == "--help" || argv[0] == "-h" {
-		fmt.Fprintln(stdout, "Usage: queueweave defaults|simulate|generate|preview|experiment|plan|import-csv|outcomes-csv [--input file] [--horizon-ms N] [--compact]\nTimes are integer milliseconds. Input defaults to stdin. Results go to stdout.")
+		fmt.Fprintln(stdout, "Usage: queueweave defaults|simulate|generate|preview|experiment|plan|import-csv|outcomes-csv [--input file] [--horizon-ms N] [--compact]\n       queueweave --version\nTimes are integer milliseconds. Input defaults to stdin. Results go to stdout.")
 		return 0
 	}
 	flags := flag.NewFlagSet("queueweave "+argv[0], flag.ContinueOnError)
